@@ -75,7 +75,7 @@
   .progress i.run { animation:fill 10s linear forwards; }
   @keyframes fill { from { width:0; } to { width:100%; } }
 
-  .dots { position:absolute; right:2vw; top:2vh; display:flex; gap:.8vh; }
+  .dots { display:none; }
   .dots i { width:1.2vh; height:1.2vh; border-radius:50%; background:rgba(255,255,255,.35); }
   .dots i.on { background:#fff; transform:scale(1.2); }
 
@@ -292,7 +292,7 @@
     </section>
   </div>
 
-  <div class="ticker"><div class="track"><span>Terima kasih sudah berbelanja dan menjadi pelanggan setia Toko Barokah Karangsari &nbsp;● &nbsp;Dan Allah sebaik-baik pemberi rezeki - Al Jumu'ah:11&nbsp;&nbsp;&nbsp;◆&nbsp;&nbsp;&nbsp;</span><span>Terima kasih sudah berbelanja dan menjadi pelanggan setia Toko Barokah Karangsari &nbsp;● &nbsp;Dan Allah sebaik-baik pemberi rezeki - Al Jumu'ah:11&nbsp;&nbsp;&nbsp;◆&nbsp;&nbsp;&nbsp;</span><span>Terima kasih sudah berbelanja dan menjadi pelanggan setia Toko Barokah Karangsari &nbsp;● &nbsp;Dan Allah sebaik-baik pemberi rezeki - Al Jumu'ah:11&nbsp;&nbsp;&nbsp;◆&nbsp;&nbsp;&nbsp;</span><span>Terima kasih sudah berbelanja dan menjadi pelanggan setia Toko Barokah Karangsari &nbsp;● &nbsp;Dan Allah sebaik-baik pemberi rezeki - Al Jumu'ah:11&nbsp;&nbsp;&nbsp;◆&nbsp;&nbsp;&nbsp;</span></div></div>
+  <div class="ticker"><div class="track" id="track"></div></div>
 </div>
 
 <!-- ============ PILIH HARGA (#pilih) ============ -->
@@ -379,6 +379,24 @@
       <button class="btn sec" id="b-pin">Simpan PIN</button>
     </div>
     <div class="status" id="st-pin"></div>
+  </div>
+
+  <div class="adm">
+    <h3>6. Latar belakang layar</h3>
+    <p>Pilih foto untuk latar layar, misalnya foto toko atau edisi Ramadhan. Foto disimpan di tablet ini dan otomatis dikecilkan.</p>
+    <input type="file" id="f-bg" accept="image/*">
+    <div class="adm-row">
+      <button class="btn sec" id="b-bgclr">Kembali ke latar biru</button>
+    </div>
+    <div class="status" id="st-bg"></div>
+  </div>
+
+  <div class="adm">
+    <h3>7. Teks running text</h3>
+    <p>Teks yang berjalan di bagian bawah layar. Kosongkan lalu simpan untuk kembali ke teks standar.</p>
+    <input type="text" id="c-ticker" placeholder="Teks running text" style="font-size:2.2vh;padding:1vh 1vw;border:2px solid #e2e8f0;border-radius:1.2vh">
+    <div class="adm-row"><button class="btn pri" id="b-ticker">Simpan teks</button></div>
+    <div class="status" id="st-ticker"></div>
   </div>
 
   <div class="adm-row">
@@ -1094,6 +1112,72 @@ function inflateRaw(src) {
     st.textContent = 'PIN berhasil diganti.'; st.className = 'status';
   };
 
+  // ---------- Latar belakang foto ----------
+  const bgEl = document.querySelector('.bg-mesh');
+  function applyBg() {
+    const img = load('bk-bg', null);
+    bgEl.style.backgroundImage = img ? 'linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.3)), url("' + img + '")' : '';
+    bgEl.style.backgroundSize = img ? 'cover' : '';
+    bgEl.style.backgroundPosition = img ? 'center' : '';
+  }
+  // Foto dikecilkan dulu (maks 1280 px, JPEG) supaya muat disimpan dan ringan di tablet
+  function compressImage(file) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onerror = rej;
+      r.onload = () => {
+        const im = new Image();
+        im.onerror = rej;
+        im.onload = () => {
+          const sc = Math.min(1, 1280 / Math.max(im.width, im.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc);
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          res(c.toDataURL('image/jpeg', 0.82));
+        };
+        im.src = r.result;
+      };
+      r.readAsDataURL(file);
+    });
+  }
+  document.getElementById('f-bg').onchange = async e => {
+    const f = e.target.files[0];
+    const st = document.getElementById('st-bg');
+    if (!f) return;
+    try {
+      const url = await compressImage(f);
+      if (!save('bk-bg', url)) { st.textContent = 'Foto terlalu besar untuk disimpan. Coba foto lain.'; st.className = 'status err'; }
+      else { applyBg(); st.textContent = 'Latar foto sudah dipasang.'; st.className = 'status'; }
+    } catch (err) { st.textContent = 'Foto tidak bisa dibaca.'; st.className = 'status err'; }
+    e.target.value = '';
+  };
+  document.getElementById('b-bgclr').onclick = () => {
+    try { localStorage.removeItem('bk-bg'); } catch (e) {}
+    applyBg();
+    const st = document.getElementById('st-bg');
+    st.textContent = 'Kembali ke latar biru.'; st.className = 'status';
+  };
+
+  // ---------- Running text ----------
+  const TICKER_DEFAULT = "Terima kasih sudah berbelanja dan menjadi pelanggan setia Toko Barokah Karangsari ● Dan Allah sebaik-baik pemberi rezeki - Al Jumu'ah:11";
+  function buildTicker() {
+    const txt = load('bk-ticker', null) || TICKER_DEFAULT;
+    const track = document.getElementById('track');
+    track.innerHTML = '';
+    // Teks diulang dua kali di dalam tiap bagian supaya gerakannya tetap mulus walau teksnya pendek
+    const block = (txt + '   ◆   ').repeat(2);
+    for (let i = 0; i < 4; i++) { const sp = document.createElement('span'); sp.textContent = block; track.appendChild(sp); }
+  }
+  document.getElementById('b-ticker').onclick = () => {
+    const t = document.getElementById('c-ticker').value.trim();
+    const st = document.getElementById('st-ticker');
+    if (t) save('bk-ticker', t);
+    else { try { localStorage.removeItem('bk-ticker'); } catch (e) {} }
+    buildTicker();
+    st.textContent = t ? 'Teks running text sudah diganti.' : 'Kembali ke teks standar.';
+    st.className = 'status';
+  };
+
   // ---------- Routing ----------
   const SCREENS = { '#pilih': 'scr-pilih', '#promo': 'scr-promo', '#admin': 'scr-admin' };
   function route() {
@@ -1108,8 +1192,11 @@ function inflateRaw(src) {
       const c = load('bk-conn', {});
       document.getElementById('c-topic').value = c.topic || '';
       document.getElementById('c-url').value = c.url || '';
+      document.getElementById('c-ticker').value = load('bk-ticker', null) || '';
     }
   }
+  applyBg();
+  buildTicker();
   window.addEventListener('hashchange', route);
   route();
   connectPayment();
