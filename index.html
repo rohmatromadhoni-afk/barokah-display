@@ -399,6 +399,13 @@
     <div class="status" id="st-ticker"></div>
   </div>
 
+  <div class="adm">
+    <h3>8. Harga dari Google Sheet</h3>
+    <p>Harga diambil otomatis saat tablet dibuka. Tekan tombol ini kalau ingin memperbarui sekarang. Kalau internet mati, tablet tetap memakai harga terakhir.</p>
+    <div class="adm-row"><button class="btn pri" id="b-sheet">Ambil harga terbaru</button></div>
+    <div class="status" id="st-sheet"></div>
+  </div>
+
   <div class="adm-row">
     <button class="btn sec" id="b3clr">Hapus semua data di tablet ini</button>
   </div>
@@ -1178,6 +1185,65 @@ function inflateRaw(src) {
     st.className = 'status';
   };
 
+  // ---------- Harga dari Google Sheet (tab Tampil, format CSV publik) ----------
+  const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTppDu5WXnGTXoMNUwJSFifSkbD1eSGzyUivOfX1jiADzDTj2Vbc4e7-9hVjwbhzmQhkDotvtIGYZuv/pub?gid=2104757631&single=true&output=csv';
+
+  // Pembaca CSV sederhana (menangani tanda kutip dan koma di dalam kutip)
+  function parseCSV(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    text = text.replace(/^\uFEFF/, '');
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else if (c !== '\r') cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  async function syncSheet(silent) {
+    const st = document.getElementById('st-sheet');
+    const say = (msg, err) => { if (st) { st.textContent = msg; st.className = 'status' + (err ? ' err' : ''); } };
+    if (!silent) say('Mengambil harga terbaru...');
+    try {
+      const res = await fetch(SHEET_CSV, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = parseCSV(await res.text());
+      const h = rows.findIndex(r => (r[0] || '').trim() === 'Nama');
+      if (h < 0) throw new Error('format');
+      const map = new Map();
+      for (const r of rows.slice(h + 1)) {
+        const name = (r[0] || '').trim();
+        const price = Number(r[3]) || 0;
+        if (!name || price <= 0) continue;
+        const variant = (r[2] || '').trim() || 'Satuan';
+        let p = map.get(name);
+        if (!p) { p = { id: name, name, cat: (r[1] || '').trim() || 'Umum', merek: '', v: {} }; map.set(name, p); }
+        p.v[variant] = price;
+      }
+      if (!map.size) throw new Error('kosong');
+
+      const oldSel = SEL, oldPromo = PROMO;
+      CAT = [...map.values()];
+      // ID lama dari import Excel berbentuk "nama|merek"; disesuaikan ke nama saja
+      const fixId = id => byId(id) ? id : String(id).split('|')[0];
+      SEL = oldSel.map(fixId).filter(id => byId(id));
+      PROMO = oldPromo.map(x => ({ ...x, id: fixId(x.id) })).filter(x => byId(x.id));
+      save(KEYS.cat, CAT); save(KEYS.sel, SEL); save(KEYS.promo, PROMO);
+      refreshAdmin();
+      buildAll();
+      say('Berhasil: ' + CAT.length + ' produk diperbarui dari Google Sheet.');
+    } catch (e) {
+      say(silent ? '' : 'Gagal mengambil harga. Tablet tetap memakai data terakhir.', true);
+    }
+  }
+  document.getElementById('b-sheet').onclick = () => syncSheet(false);
+
   // ---------- Routing ----------
   const SCREENS = { '#pilih': 'scr-pilih', '#promo': 'scr-promo', '#admin': 'scr-admin' };
   function route() {
@@ -1199,6 +1265,7 @@ function inflateRaw(src) {
   buildTicker();
   window.addEventListener('hashchange', route);
   route();
+  syncSheet(true);
   connectPayment();
 </script>
 </body>
