@@ -1186,7 +1186,10 @@ function inflateRaw(src) {
   };
 
   // ---------- Harga dari Google Sheet (tab Tampil, format CSV publik) ----------
-  const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTppDu5WXnGTXoMNUwJSFifSkbD1eSGzyUivOfX1jiADzDTj2Vbc4e7-9hVjwbhzmQhkDotvtIGYZuv/pub?gid=2104757631&single=true&output=csv';
+  const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSy9uOu--LpbMLWFv8ivfOVivaKnrkAUzpSzi9571ix9py00ZevEcVuXYCU19SryA/pub?gid=1070334484&single=true&output=csv';
+
+  // Link CSV tab Poin (isi setelah tab Poin dipublikasikan). Kosong = tidak diambil.
+  const SHEET_POIN_CSV = '';
 
   // Pembaca CSV sederhana (menangani tanda kutip dan koma di dalam kutip)
   function parseCSV(text) {
@@ -1242,7 +1245,23 @@ function inflateRaw(src) {
       say(silent ? '' : 'Gagal mengambil harga. Tablet tetap memakai data terakhir.', true);
     }
   }
-  document.getElementById('b-sheet').onclick = () => syncSheet(false);
+  async function syncPoin() {
+    if (!SHEET_POIN_CSV) return;
+    try {
+      const res = await fetch(SHEET_POIN_CSV, { cache: 'no-store' });
+      if (!res.ok) return;
+      const rows = parseCSV(await res.text()).slice(1);
+      const list = rows
+        .filter(r => (r[0] || '').trim() && Number(r[1]) > 0)
+        .map(r => ({ name: r[0].trim(), poin: Number(r[1]) }));
+      PTS = list;
+      save(KEYS.pts, PTS);
+      renderTop();
+    } catch (e) { /* tetap pakai data terakhir */ }
+  }
+  function syncAll(silent) { syncSheet(silent); syncPoin(); }
+  document.getElementById('b-sheet').onclick = () => syncAll(false);
+
 
   // ---------- Routing ----------
   const SCREENS = { '#pilih': 'scr-pilih', '#promo': 'scr-promo', '#admin': 'scr-admin' };
@@ -1265,7 +1284,8 @@ function inflateRaw(src) {
   buildTicker();
   window.addEventListener('hashchange', route);
   route();
-  syncSheet(true);
+  syncAll(true);
+  setInterval(() => syncAll(true), 60 * 60 * 1000); // cek harga baru tiap 1 jam
   connectPayment();
 </script>
 </body>

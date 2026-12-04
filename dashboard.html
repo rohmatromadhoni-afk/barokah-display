@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Harga - Barokah</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;background:#f3f5f9;color:#1e293b}
+  .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  h1{font-size:20px;margin:4px 0 12px}
+  h2{font-size:16px;margin:0 0 8px}
+  label{display:block;font-size:14px;color:#475569;margin:10px 0 4px}
+  input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:8px}
+  button{width:100%;padding:12px;font-size:16px;border:0;border-radius:8px;background:#2563eb;color:#fff;margin-top:6px}
+  button.sec{background:#e2e8f0;color:#1e293b}
+  .status{margin-top:8px;font-size:14px}
+  .err{color:#b91c1c}
+  .ok{color:#15803d}
+  .hidden{display:none}
+  small{color:#64748b;display:block;margin-bottom:8px}
+</style>
+</head>
+<body>
+
+<div id="lock" class="card">
+  <h2 id="lock-title">Masukkan PIN</h2>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button id="btn-pin">Masuk</button>
+  <div id="lock-msg" class="status"></div>
+</div>
+
+<div id="app" class="hidden">
+  <h1>Dashboard Harga</h1>
+
+  <div class="card">
+    <h2>Pengaturan</h2>
+    <small>Disimpan di HP ini saja, tidak ikut ke GitHub.</small>
+    <input id="url" placeholder="Link Apps Script (berakhiran /exec)">
+    <input id="token" type="password" placeholder="Kode rahasia">
+    <button class="sec" id="btn-set">Simpan pengaturan</button>
+    <div id="set-msg" class="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>Update data</h2>
+    <label>1. Katalog produk (export Qasir)</label>
+    <input type="file" id="f-cat" accept=".xlsx">
+    <div id="prev-cat" class="status"></div>
+
+    <label>2. Data pelanggan dan poin (export Qasir)</label>
+    <input type="file" id="f-pts" accept=".xlsx">
+    <div id="prev-pts" class="status"></div>
+
+    <button id="btn-send">Simpan dan kirim</button>
+    <div id="send-msg" class="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>Ganti PIN</h2>
+    <input id="newpin" type="password" inputmode="numeric" placeholder="PIN baru (minimal 4 angka)">
+    <button class="sec" id="btn-newpin">Simpan PIN</button>
+    <div id="pin-msg" class="status"></div>
+  </div>
+</div>
+
+<script>
+  const K = { pin: 'bd-pin', url: 'bd-url', token: 'bd-token', last: 'bd-last' };
+  const $ = id => document.getElementById(id);
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  let catRows = null, ptsRows = null;
+
+  function showMsg(id, msg, err) { $(id).textContent = msg; $(id).className = 'status ' + (err ? 'err' : 'ok'); }
+
+  // ---------- PIN ----------
+  if (!get(K.pin)) { $('lock-title').textContent = 'Buat PIN baru'; $('btn-pin').textContent = 'Simpan PIN'; }
+
+  function showApp() {
+    $('lock').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('url').value = get(K.url) || '';
+    $('token').value = get(K.token) || '';
+    const last = get(K.last);
+    if (last) showMsg('send-msg', 'Terakhir dikirim: ' + last);
+  }
+
+  $('btn-pin').onclick = () => {
+    const v = $('pin').value.trim();
+    if (!get(K.pin)) {
+      if (v.length < 4) return showMsg('lock-msg', 'PIN minimal 4 angka.', true);
+      put(K.pin, v); return showApp();
+    }
+    if (v === get(K.pin)) return showApp();
+    showMsg('lock-msg', 'PIN salah.', true);
+  };
+
+  $('btn-newpin').onclick = () => {
+    const v = $('newpin').value.trim();
+    if (v.length < 4) return showMsg('pin-msg', 'PIN minimal 4 angka.', true);
+    put(K.pin, v); $('newpin').value = '';
+    showMsg('pin-msg', 'PIN sudah diganti.');
+  };
+
+  // ---------- Pengaturan ----------
+  $('btn-set').onclick = () => {
+    const u = $('url').value.trim(), t = $('token').value.trim();
+    if (!u.startsWith('https://script.google.com/')) return showMsg('set-msg', 'Link harus dari Apps Script (script.google.com).', true);
+    if (!t) return showMsg('set-msg', 'Kode rahasia belum diisi.', true);
+    put(K.url, u); put(K.token, t);
+    showMsg('set-msg', 'Pengaturan disimpan.');
+  };
+
+  // ---------- Nama pelanggan disamarkan (sama dengan tablet) ----------
+  const HON = ['bu', 'ibu', 'pak', 'bapak', 'cak', 'mas', 'mbak', 'mbk', 'abah', 'mak'];
+  function maskName(name) {
+    const t = String(name).trim().split(/\s+/);
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+    if (HON.includes(t[0].toLowerCase()) && t[1]) return cap(t[0]) + ' ' + t[1].charAt(0).toUpperCase() + '**';
+    return t[0].charAt(0).toUpperCase() + '**';
+  }
+
+  function readGrid(file) {
+    return file.arrayBuffer().then(buf => {
+      const wb = XLSX.read(buf, { type: 'array' });
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+    });
+  }
+
+  // ---------- File 1: katalog ----------
+  $('f-cat').onchange = async e => {
+    const f = e.target.files[0];
+    catRows = null;
+    if (!f) return;
+    try {
+      const grid = await readGrid(f);
+      const h = grid.findIndex(r => String(r[0]).trim() === 'Nama Produk');
+      if (h < 0) return showMsg('prev-cat', 'Bukan file katalog. Kolom "Nama Produk" tidak ditemukan.', true);
+      const n = grid.slice(h + 1).filter(r => String(r[0]).trim()).length;
+      catRows = grid;
+      showMsg('prev-cat', 'Siap: ' + n + ' baris produk.');
+    } catch (err) { showMsg('prev-cat', 'File tidak bisa dibaca.', true); }
+  };
+
+  // ---------- File 2: pelanggan dan poin ----------
+  $('f-pts').onchange = async e => {
+    const f = e.target.files[0];
+    ptsRows = null;
+    if (!f) return;
+    try {
+      const grid = await readGrid(f);
+      const h = grid.findIndex(r => String(r[0]).trim() === 'Nama Pelanggan');
+      if (h < 0) return showMsg('prev-pts', 'Bukan file pelanggan. Kolom "Nama Pelanggan" tidak ditemukan.', true);
+      const head = grid[h].map(x => String(x).trim());
+      const iN = head.indexOf('Nama Pelanggan'), iP = head.indexOf('Poin');
+      if (iP < 0) return showMsg('prev-pts', 'Kolom "Poin" tidak ditemukan.', true);
+      // Hanya nama tersamar dan poin yang dikirim. Email, nomor telepon, transaksi, dan kasbon tidak ikut.
+      const list = grid.slice(h + 1)
+        .filter(r => String(r[iN]).trim() && Number(r[iP]) > 0)
+        .map(r => [maskName(r[iN]), Number(r[iP])]);
+      ptsRows = [['Nama', 'Poin'], ...list];
+      showMsg('prev-pts', 'Siap: ' + list.length + ' pelanggan dengan poin.');
+    } catch (err) { showMsg('prev-pts', 'File tidak bisa dibaca.', true); }
+  };
+
+  // ---------- Simpan dan kirim ----------
+  $('btn-send').onclick = async () => {
+    const u = get(K.url), t = get(K.token);
+    if (!u || !t) return showMsg('send-msg', 'Isi dan simpan pengaturan dulu.', true);
+    if (!catRows && !ptsRows) return showMsg('send-msg', 'Pilih minimal satu file.', true);
+    showMsg('send-msg', 'Mengirim...');
+    try {
+      // mode no-cors: balasan tidak bisa dibaca browser, jadi cek hasilnya di Google Sheet
+      await fetch(u, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ token: t, katalog: catRows, poin: ptsRows })
+      });
+      const now = new Date().toLocaleString('id-ID');
+      put(K.last, now);
+      showMsg('send-msg', 'Terkirim pada ' + now + '. Cek tab Input dan Poin di Google Sheet, lalu refresh harga di tablet.');
+    } catch (err) {
+      showMsg('send-msg', 'Gagal mengirim. Cek koneksi internet.', true);
+    }
+  };
+</script>
+</body>
+</html>
